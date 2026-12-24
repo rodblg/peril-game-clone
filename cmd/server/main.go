@@ -36,6 +36,10 @@ func main() {
 
 	fmt.Println("Successful connection...")
 
+	_, _, err = pubsub.DeclareAndBind(conn, routing.ExchangePerilTopic, "game_logs", "game_logs.*", "durable")
+	if err != nil {
+		fmt.Println("err declaring and binding new queue:", err)
+	}
 	fmt.Println()
 	gamelogic.PrintServerHelp()
 
