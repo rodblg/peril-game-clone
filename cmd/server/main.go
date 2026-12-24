@@ -3,6 +3,7 @@ package main
 import (
 	"os/signal"
 
+	"github.com/bootdotdev/learn-pub-sub-starter/internal/gamelogic"
 	"github.com/bootdotdev/learn-pub-sub-starter/internal/pubsub"
 	"github.com/bootdotdev/learn-pub-sub-starter/internal/routing"
 
@@ -28,18 +29,53 @@ func main() {
 		fmt.Println("err publisher:", err)
 	}
 
-	playingState := routing.PlayingState{IsPaused: true}
+	pausePlayingState := routing.PlayingState{IsPaused: true}
+	resumePlayingState := routing.PlayingState{IsPaused: false}
 
-	pubsub.PublishJSON(rabbitCh, routing.ExchangePerilDirect, routing.PauseKey, playingState)
+	pubsub.PublishJSON(rabbitCh, routing.ExchangePerilDirect, routing.PauseKey, pausePlayingState)
 
 	fmt.Println("Successful connection...")
 
+	fmt.Println()
+	gamelogic.PrintServerHelp()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			input := gamelogic.GetInput()
+
+			if len(input) == 0 {
+				continue
+			}
+
+			switch input[0] {
+			case "pause":
+				fmt.Println("sending a pause message")
+				pubsub.PublishJSON(rabbitCh, routing.ExchangePerilDirect, routing.PauseKey, pausePlayingState)
+			case "resume":
+				fmt.Println("sending a resume message")
+				pubsub.PublishJSON(rabbitCh, routing.ExchangePerilDirect, routing.PauseKey, resumePlayingState)
+			case "quit":
+				return
+			default:
+				fmt.Println("couldn't understand command")
+			}
+
+		}
+	}()
 	signalChan := make(chan os.Signal, 1)
 	signal.Notify(signalChan, os.Interrupt)
-	<-signalChan
 
 	fmt.Println()
-	fmt.Println("Signal to exit program received...")
+
+	select {
+	case <-signalChan:
+		fmt.Println("Signal to exit program received...")
+	case <-done:
+		fmt.Print("Quit command received")
+	}
+
+	fmt.Println()
 	fmt.Println("Closing connection...")
-	conn.Close()
 }
