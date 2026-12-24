@@ -3,6 +3,7 @@ package pubsub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
@@ -49,9 +50,11 @@ func DeclareAndBind(
 	var durable, autoDelete, exclusive bool
 
 	if queueType == "transient" { //Transient and exclusive
-		durable = true
 		autoDelete = true
 		exclusive = true
+	}
+	if queueType == "durable" {
+		durable = true
 	}
 
 	queue, err := newCh.QueueDeclare(queueName, durable, autoDelete, exclusive, false, nil)
@@ -66,4 +69,37 @@ func DeclareAndBind(
 
 	return newCh, queue, nil
 
+}
+
+func SubscribeJSON[T any](
+	conn *amqp.Connection,
+	exchange,
+	queueName,
+	key string,
+	queueType SimpleQueueType,
+	handler func(T),
+) error {
+	queueCh, queue, err := DeclareAndBind(conn, exchange, queueName, key, queueType)
+	if err != nil {
+		return err
+	}
+
+	delivery, err := queueCh.Consume(queue.Name, "", false, false, false, false, nil)
+	if err != nil {
+		return err
+	}
+	go func() {
+		for msg := range delivery {
+			var jsonMsg T
+			err = json.Unmarshal(msg.Body, &jsonMsg)
+			if err != nil {
+				fmt.Println("invalid msg in delivery body", err)
+			}
+			handler(jsonMsg)
+			queueCh.Ack(msg.DeliveryTag, false)
+		}
+
+	}()
+
+	return nil
 }

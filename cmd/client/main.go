@@ -30,13 +30,12 @@ func main() {
 
 	queueName := strings.Join([]string{routing.PauseKey, username}, ".")
 
-	_, _, err = pubsub.DeclareAndBind(conn, "peril_direct", queueName, routing.PauseKey, "transient")
-	if err != nil {
-		fmt.Println("err declare and bind function:", err)
-	}
-
 	gameState := gamelogic.NewGameState(username)
 
+	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilDirect, queueName, routing.PauseKey, "transient", handlerPause(gameState))
+	if err != nil {
+		fmt.Println("error in subscriber: ", err)
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -86,4 +85,10 @@ func main() {
 
 	fmt.Println("Closing client...")
 
+}
+
+func handlerPause(gs *gamelogic.GameState) func(routing.PlayingState) {
+	defer fmt.Print("> ")
+
+	return func(ps routing.PlayingState) { gs.HandlePause(routing.PlayingState{IsPaused: ps.IsPaused}) }
 }
