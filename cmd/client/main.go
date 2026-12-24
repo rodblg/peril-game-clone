@@ -35,12 +35,55 @@ func main() {
 		fmt.Println("err declare and bind function:", err)
 	}
 
+	gameState := gamelogic.NewGameState(username)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			input := gamelogic.GetInput()
+
+			if len(input) == 0 {
+				continue
+			}
+
+			switch input[0] {
+			case "spawn":
+				err := gameState.CommandSpawn(input)
+				if err != nil {
+					fmt.Println(err.Error())
+				}
+			case "move":
+				_, err := gameState.CommandMove(input)
+				if err != nil {
+					fmt.Println(err.Error())
+				}
+			case "status":
+				gameState.CommandStatus()
+			case "help":
+				gamelogic.PrintClientHelp()
+			case "spam":
+				fmt.Println("Spamming not allowed yet!")
+			case "quit":
+				gamelogic.PrintQuit()
+				return
+			default:
+				fmt.Println("couldn't understand the command... try again")
+			}
+		}
+
+	}()
+
 	signalChan := make(chan os.Signal, 1)
 	signal.Notify(signalChan, os.Interrupt)
-	<-signalChan
 
-	fmt.Println()
-	fmt.Println("Signal to exit program received...")
+	select {
+	case <-signalChan:
+		fmt.Println("Signal to exit program received...")
+	case <-done:
+		fmt.Print("Quit command received\n")
+	}
+
 	fmt.Println("Closing client...")
 
 }
