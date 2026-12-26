@@ -63,7 +63,8 @@ func DeclareAndBind(
 		durable = true
 	}
 
-	queue, err := newCh.QueueDeclare(queueName, durable, autoDelete, exclusive, false, nil)
+	var letterExch amqp.Table = amqp.Table{"x-dead-letter-exchange": "peril_dlx"}
+	queue, err := newCh.QueueDeclare(queueName, durable, autoDelete, exclusive, false, letterExch)
 	if err != nil {
 		return nil, amqp.Queue{}, err
 	}
