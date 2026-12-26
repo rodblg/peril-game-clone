@@ -23,18 +23,28 @@ func main() {
 	}
 	defer conn.Close()
 
+	rabbitCh, err := conn.Channel()
+	if err != nil {
+		fmt.Println("err publisher:", err)
+	}
+
 	username, err := gamelogic.ClientWelcome()
 	if err != nil {
 		fmt.Println("err client welcome:", err)
 	}
 
 	queueName := strings.Join([]string{routing.PauseKey, username}, ".")
+	armyMovesKey := "army_moves.*"
 
 	gameState := gamelogic.NewGameState(username)
 
+	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilTopic, queueName, armyMovesKey, "transient", handlerMove(gameState))
+	if err != nil {
+		fmt.Println("error in move subscriber: ", err)
+	}
 	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilDirect, queueName, routing.PauseKey, "transient", handlerPause(gameState))
 	if err != nil {
-		fmt.Println("error in subscriber: ", err)
+		fmt.Println("error in stop subscriber: ", err)
 	}
 	done := make(chan struct{})
 	go func() {
@@ -53,10 +63,17 @@ func main() {
 					fmt.Println(err.Error())
 				}
 			case "move":
-				_, err := gameState.CommandMove(input)
+				move, err := gameState.CommandMove(input)
 				if err != nil {
 					fmt.Println(err.Error())
 				}
+				key := "army_moves." + username
+				err = pubsub.PublishJSON(rabbitCh, routing.ExchangePerilTopic, key, move)
+				if err != nil {
+					fmt.Println("err in move command: ", err.Error())
+					continue
+				}
+				fmt.Println("the move was published successfully")
 			case "status":
 				gameState.CommandStatus()
 			case "help":
@@ -91,4 +108,10 @@ func handlerPause(gs *gamelogic.GameState) func(routing.PlayingState) {
 	defer fmt.Print("> ")
 
 	return func(ps routing.PlayingState) { gs.HandlePause(routing.PlayingState{IsPaused: ps.IsPaused}) }
+}
+
+func handlerMove(gs *gamelogic.GameState) func(gamelogic.ArmyMove) {
+	defer fmt.Print("> ")
+
+	return func(move gamelogic.ArmyMove) { gs.HandleMove(move) }
 }
