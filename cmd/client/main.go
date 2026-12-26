@@ -104,14 +104,28 @@ func main() {
 
 }
 
-func handlerPause(gs *gamelogic.GameState) func(routing.PlayingState) {
+func handlerPause(gs *gamelogic.GameState) func(routing.PlayingState) pubsub.AckType {
 	defer fmt.Print("> ")
 
-	return func(ps routing.PlayingState) { gs.HandlePause(routing.PlayingState{IsPaused: ps.IsPaused}) }
+	// pauseFunc := func(ps routing.PlayingState)(pubsub.AckType){
+	// 	gs.HandlePause(routing.PlayingState{IsPaused: ps.IsPaused})
+	// 	return pubsub.Ack}
+
+	return func(ps routing.PlayingState) pubsub.AckType {
+		gs.HandlePause(routing.PlayingState{IsPaused: ps.IsPaused})
+		return pubsub.Ack
+	}
 }
 
-func handlerMove(gs *gamelogic.GameState) func(gamelogic.ArmyMove) {
+func handlerMove(gs *gamelogic.GameState) func(gamelogic.ArmyMove) pubsub.AckType {
 	defer fmt.Print("> ")
 
-	return func(move gamelogic.ArmyMove) { gs.HandleMove(move) }
+	return func(move gamelogic.ArmyMove) pubsub.AckType {
+		var ackType pubsub.AckType = pubsub.NackDiscard
+		outcome := gs.HandleMove(move)
+		if outcome == gamelogic.MoveOutComeSafe || outcome == gamelogic.MoveOutcomeMakeWar {
+			ackType = pubsub.Ack
+		}
+		return ackType
+	}
 }

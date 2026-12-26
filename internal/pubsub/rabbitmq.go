@@ -15,6 +15,12 @@ const (
 	DurableQueue SimpleQueueType = "durable"
 )
 
+type AckType string
+
+var Ack, NackRequeue, NackDiscard AckType = "Ack", "NackRequeue", "NackDiscard"
+
+//var Ack AckType = amqp.Delivery{}
+
 func PublishJSON[T any](ch *amqp.Channel, exchange, key string, val T) error {
 
 	jsonValue, err := json.Marshal(val)
@@ -77,7 +83,7 @@ func SubscribeJSON[T any](
 	queueName,
 	key string,
 	queueType SimpleQueueType,
-	handler func(T),
+	handler func(T) AckType,
 ) error {
 	queueCh, queue, err := DeclareAndBind(conn, exchange, queueName, key, queueType)
 	if err != nil {
@@ -95,8 +101,20 @@ func SubscribeJSON[T any](
 			if err != nil {
 				fmt.Println("invalid msg in delivery body", err)
 			}
-			handler(jsonMsg)
-			queueCh.Ack(msg.DeliveryTag, false)
+			ackType := handler(jsonMsg)
+
+			switch ackType {
+			case Ack:
+				fmt.Println("ack...")
+				msg.Ack(false)
+			case NackRequeue:
+				fmt.Println("nack... requeuing")
+				msg.Nack(false, true)
+			case NackDiscard:
+				fmt.Println("nack... discard")
+				msg.Nack(false, false)
+			}
+			//queueCh.Ack(msg.DeliveryTag, false)
 		}
 
 	}()
