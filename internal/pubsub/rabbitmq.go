@@ -133,6 +133,7 @@ func PublishGob[T any](ch *amqp.Channel, exchange, key string, val T) error {
 	err := enc.Encode(val)
 	if err != nil {
 		fmt.Println("error in encoding: ", err)
+		return err
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
