@@ -38,7 +38,11 @@ func PublishJSON[T any](ch *amqp.Channel, exchange, key string, val T) error {
 		Body:        jsonValue,
 	}
 
-	ch.PublishWithContext(ctx, exchange, key, false, false, msg)
+	err = ch.PublishWithContext(ctx, exchange, key, false, false, msg)
+	if err != nil {
+		fmt.Println("error publishing json: ", err)
+		return err
+	}
 	return nil
 }
 
@@ -144,7 +148,11 @@ func PublishGob[T any](ch *amqp.Channel, exchange, key string, val T) error {
 		Body:        gobData.Bytes(),
 	}
 
-	ch.PublishWithContext(ctx, exchange, key, false, false, msg)
+	err = ch.PublishWithContext(ctx, exchange, key, false, false, msg)
+	if err != nil {
+		fmt.Println("error publishing json: ", err)
+		return err
+	}
 	return nil
 
 }
