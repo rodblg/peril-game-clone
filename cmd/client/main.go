@@ -33,16 +33,23 @@ func main() {
 		fmt.Println("err client welcome:", err)
 	}
 
-	queueName := strings.Join([]string{routing.PauseKey, username}, ".")
+	stopQueueName := strings.Join([]string{routing.PauseKey, username}, ".")
+	moveQueueName := strings.Join([]string{"army_move", username}, ".")
 	armyMovesKey := "army_moves.*"
+	warKey := strings.Join([]string{routing.WarRecognitionsPrefix, username}, ".")
 
 	gameState := gamelogic.NewGameState(username)
 
-	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilTopic, queueName, armyMovesKey, "transient", handlerMove(gameState))
+	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilTopic, moveQueueName, armyMovesKey, "transient", handlerMove(gameState, rabbitCh))
 	if err != nil {
 		fmt.Println("error in move subscriber: ", err)
 	}
-	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilDirect, queueName, routing.PauseKey, "transient", handlerPause(gameState))
+
+	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilTopic, "war", warKey, "durable", handlerWar(gameState))
+	if err != nil {
+		fmt.Println("error in war subscriber: ", err)
+	}
+	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilDirect, stopQueueName, routing.PauseKey, "transient", handlerPause(gameState))
 	if err != nil {
 		fmt.Println("error in stop subscriber: ", err)
 	}
@@ -117,15 +124,58 @@ func handlerPause(gs *gamelogic.GameState) func(routing.PlayingState) pubsub.Ack
 	}
 }
 
-func handlerMove(gs *gamelogic.GameState) func(gamelogic.ArmyMove) pubsub.AckType {
+func handlerMove(gs *gamelogic.GameState, ch *amqp.Channel) func(gamelogic.ArmyMove) pubsub.AckType {
 	defer fmt.Print("> ")
 
 	return func(move gamelogic.ArmyMove) pubsub.AckType {
-		var ackType pubsub.AckType = pubsub.NackDiscard
-		outcome := gs.HandleMove(move)
-		if outcome == gamelogic.MoveOutComeSafe || outcome == gamelogic.MoveOutcomeMakeWar {
-			ackType = pubsub.Ack
+
+		switch gs.HandleMove(move) {
+		case gamelogic.MoveOutComeSafe:
+			return pubsub.Ack
+		case gamelogic.MoveOutcomeMakeWar:
+			warKey := strings.Join([]string{routing.WarRecognitionsPrefix, gs.GetUsername()}, ".")
+			warVal := gamelogic.RecognitionOfWar{
+				Attacker: move.Player,
+				Defender: gs.GetPlayerSnap(),
+			}
+			err := pubsub.PublishJSON(ch, routing.ExchangePerilTopic, warKey, warVal)
+			if err != nil {
+				fmt.Println("error while publishing recognition of war: ", err.Error())
+				return pubsub.NackRequeue
+			}
+			return pubsub.Ack
+		default:
+			return pubsub.NackDiscard
 		}
-		return ackType
+
 	}
+}
+
+func handlerWar(gs *gamelogic.GameState) func(gamelogic.RecognitionOfWar) pubsub.AckType {
+	defer fmt.Print("> ")
+
+	return func(rw gamelogic.RecognitionOfWar) pubsub.AckType {
+
+		var quStatus pubsub.AckType
+
+		outcome, _, _ := gs.HandleWar(rw)
+
+		switch outcome {
+		case gamelogic.WarOutcomeNotInvolved:
+			quStatus = pubsub.NackRequeue
+		case gamelogic.WarOutcomeNoUnits:
+			quStatus = pubsub.NackDiscard
+		case gamelogic.WarOutcomeOpponentWon:
+			quStatus = pubsub.Ack
+		case gamelogic.WarOutcomeYouWon:
+			quStatus = pubsub.Ack
+		case gamelogic.WarOutcomeDraw:
+			quStatus = pubsub.Ack
+		default:
+			fmt.Println("error in war outcome")
+			quStatus = pubsub.NackDiscard
+		}
+		return quStatus
+	}
+
 }
