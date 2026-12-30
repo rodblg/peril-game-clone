@@ -11,6 +11,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"fmt"
+	"time"
 )
 
 func main() {
@@ -45,7 +46,7 @@ func main() {
 		fmt.Println("error in move subscriber: ", err)
 	}
 
-	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilTopic, "war", warKey, "durable", handlerWar(gameState))
+	err = pubsub.SubscribeJSON(conn, routing.ExchangePerilTopic, "war", warKey, "durable", handlerWar(gameState, rabbitCh))
 	if err != nil {
 		fmt.Println("error in war subscriber: ", err)
 	}
@@ -151,15 +152,15 @@ func handlerMove(gs *gamelogic.GameState, ch *amqp.Channel) func(gamelogic.ArmyM
 	}
 }
 
-func handlerWar(gs *gamelogic.GameState) func(gamelogic.RecognitionOfWar) pubsub.AckType {
+func handlerWar(gs *gamelogic.GameState, ch *amqp.Channel) func(gamelogic.RecognitionOfWar) pubsub.AckType {
 	defer fmt.Print("> ")
 
 	return func(rw gamelogic.RecognitionOfWar) pubsub.AckType {
 
 		var quStatus pubsub.AckType
+		var logMessage string
 
-		outcome, _, _ := gs.HandleWar(rw)
-
+		outcome, winner, loser := gs.HandleWar(rw)
 		switch outcome {
 		case gamelogic.WarOutcomeNotInvolved:
 			quStatus = pubsub.NackRequeue
@@ -167,15 +168,43 @@ func handlerWar(gs *gamelogic.GameState) func(gamelogic.RecognitionOfWar) pubsub
 			quStatus = pubsub.NackDiscard
 		case gamelogic.WarOutcomeOpponentWon:
 			quStatus = pubsub.Ack
+			logMessage = fmt.Sprintf("%s won a war against %s", winner, loser)
 		case gamelogic.WarOutcomeYouWon:
 			quStatus = pubsub.Ack
+			logMessage = fmt.Sprintf("%s won a war against %s", winner, loser)
 		case gamelogic.WarOutcomeDraw:
 			quStatus = pubsub.Ack
+			logMessage = fmt.Sprintf("A war between %s and %s resulted in a draw", winner, loser)
 		default:
 			fmt.Println("error in war outcome")
 			quStatus = pubsub.NackDiscard
 		}
+
+		if logMessage != "" {
+			err := publishGamelog(gs, ch, logMessage)
+			if err != nil {
+				fmt.Println("error in gamelog publishing: ", err)
+				quStatus = pubsub.NackRequeue
+			}
+		}
+
 		return quStatus
 	}
+}
 
+func publishGamelog(gs *gamelogic.GameState, ch *amqp.Channel, msg string) error {
+	username := gs.GetUsername()
+	gl := routing.GameLog{
+		CurrentTime: time.Now(),
+		Message:     msg,
+		Username:    username,
+	}
+
+	routingKey := strings.Join([]string{routing.GameLogSlug, username}, ".")
+
+	err := pubsub.PublishGob(ch, routing.ExchangePerilTopic, routingKey, gl)
+	if err != nil {
+		return err
+	}
+	return nil
 }
