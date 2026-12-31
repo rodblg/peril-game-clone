@@ -156,3 +156,70 @@ func PublishGob[T any](ch *amqp.Channel, exchange, key string, val T) error {
 	return nil
 
 }
+
+func SubscribeGob[T any](
+	conn *amqp.Connection,
+	exchange,
+	queueName,
+	key string,
+	queueType SimpleQueueType,
+	handler func(T) AckType,
+) error {
+	queueCh, queue, err := DeclareAndBind(conn, exchange, queueName, key, queueType)
+	if err != nil {
+		return err
+	}
+
+	delivery, err := queueCh.Consume(queue.Name, "", false, false, false, false, nil)
+	if err != nil {
+		return err
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for msg := range delivery {
+
+			msgData := bytes.NewBuffer(msg.Body)
+
+			var gobMsg T
+			dec := gob.NewDecoder(msgData)
+			err := dec.Decode(&gobMsg)
+			if err != nil {
+				fmt.Println("invalid msg in delivery body", err)
+				continue
+			}
+
+			handler(gobMsg)
+
+			ackType := handler(gobMsg)
+
+			switch ackType {
+			case Ack:
+				fmt.Println("ack...")
+				msg.Ack(false)
+			case NackRequeue:
+				fmt.Println("nack... requeuing")
+				msg.Nack(false, true)
+			case NackDiscard:
+				fmt.Println("nack... discard")
+				msg.Nack(false, false)
+			}
+			queueCh.Ack(msg.DeliveryTag, false)
+		}
+
+	}()
+
+	return nil
+}
+
+//helper to avoid duplicate code between suscbribejson and subscribegob
+// func subscribe[T any](
+// 	conn *amqp.Connection,
+// 	exchange,
+// 	queueName,
+// 	key string,
+// 	simpleQueueType SimpleQueueType,
+// 	handler func(T) Acktype,
+// 	unmarshaller func([]byte) (T, error),
+// ) error

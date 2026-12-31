@@ -36,10 +36,16 @@ func main() {
 
 	fmt.Println("Successful connection...")
 
-	_, _, err = pubsub.DeclareAndBind(conn, routing.ExchangePerilTopic, "game_logs", "game_logs.*", "durable")
+	gamelog := routing.GameLog{}
+	err = pubsub.SubscribeGob(conn, routing.ExchangePerilTopic, "game_logs", "game_logs.*", "durable", handlerLogs(gamelog))
 	if err != nil {
-		fmt.Println("err declaring and binding new queue:", err)
+		fmt.Println("error in logs subscriber: ", err)
 	}
+
+	// _, _, err = pubsub.DeclareAndBind(conn, routing.ExchangePerilTopic, "game_logs", "game_logs.*", "durable")
+	// if err != nil {
+	// 	fmt.Println("err declaring and binding new queue:", err)
+	// }
 	fmt.Println()
 	gamelogic.PrintServerHelp()
 
@@ -82,4 +88,16 @@ func main() {
 
 	fmt.Println()
 	fmt.Println("Closing connection...")
+}
+
+func handlerLogs(gamelog routing.GameLog) func(routing.GameLog) pubsub.AckType {
+	defer fmt.Print("> ")
+
+	return func(gamelog routing.GameLog) pubsub.AckType {
+		err := gamelogic.WriteLog(gamelog)
+		if err != nil {
+			return pubsub.NackDiscard
+		}
+		return pubsub.Ack
+	}
 }
