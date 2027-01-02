@@ -169,7 +169,10 @@ func SubscribeGob[T any](
 	if err != nil {
 		return err
 	}
-
+	err = queueCh.Qos(10, 0, false)
+	if err != nil {
+		return err
+	}
 	delivery, err := queueCh.Consume(queue.Name, "", false, false, false, false, nil)
 	if err != nil {
 		return err
@@ -187,10 +190,7 @@ func SubscribeGob[T any](
 			err := dec.Decode(&gobMsg)
 			if err != nil {
 				fmt.Println("invalid msg in delivery body", err)
-				continue
 			}
-
-			handler(gobMsg)
 
 			ackType := handler(gobMsg)
 
@@ -205,7 +205,6 @@ func SubscribeGob[T any](
 				fmt.Println("nack... discard")
 				msg.Nack(false, false)
 			}
-			queueCh.Ack(msg.DeliveryTag, false)
 		}
 
 	}()
