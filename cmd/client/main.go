@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 
 	"github.com/bootdotdev/learn-pub-sub-starter/internal/gamelogic"
@@ -87,7 +88,20 @@ func main() {
 			case "help":
 				gamelogic.PrintClientHelp()
 			case "spam":
-				fmt.Println("Spamming not allowed yet!")
+				if len(input) > 1 {
+					duration := input[1]
+					intDuration, err := strconv.Atoi(duration)
+					if err != nil {
+						fmt.Println("invalid duration: ", err.Error())
+						continue
+					}
+					for i := 0; i <= intDuration; i++ {
+						msg := gamelogic.GetMaliciousLog()
+						publishGamelog(gameState, rabbitCh, msg)
+
+					}
+
+				}
 			case "quit":
 				gamelogic.PrintQuit()
 				return
